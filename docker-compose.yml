@@ -1,29 +1,31 @@
+# Postgres plus the app. Copy .env.example to .env and set the password first:
+# both services load it from .env, so no credential lives in this file.
 services:
   db:
     image: postgres:16-alpine
+    env_file: .env
     environment:
       POSTGRES_DB: ledgerline
       POSTGRES_USER: ledgerline
-      POSTGRES_PASSWORD: ledgerline
     ports:
       - "5432:5432"
     volumes:
       - ledgerline_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ledgerline -d ledgerline"]
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
       interval: 5s
       timeout: 3s
       retries: 10
 
   app:
     build: .
+    env_file: .env
     depends_on:
       db:
         condition: service_healthy
     environment:
       JDBC_URL: jdbc:postgresql://db:5432/ledgerline
       DB_USER: ledgerline
-      DB_PASSWORD: ledgerline
     ports:
       - "8080:8080"
 

@@ -26,6 +26,12 @@ import java.util.List;
 @Table(name = "journal_entry")
 public class JournalEntry {
 
+    /** Decimal places a line amount may carry; matches {@code numeric(19, 4)}. */
+    public static final int AMOUNT_SCALE = 4;
+
+    /** Digits allowed before the decimal point; 19 total minus {@link #AMOUNT_SCALE}. */
+    public static final int AMOUNT_INTEGER_DIGITS = 15;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -53,13 +59,21 @@ public class JournalEntry {
     }
 
     /**
-     * Build a balanced entry or fail. Checks, in order: at least two lines, one
-     * shared currency that also matches every account, and a signed line total
-     * of exactly zero.
+     * Build a balanced entry or fail. Checks, in order: at least two lines,
+     * every amount fits the stored column exactly, one shared currency that
+     * also matches every account, and a signed line total of exactly zero.
+     *
+     * <p>The fit check comes first because the database keeps four decimal
+     * places: three lines of 0.00005, 0.00005 and -0.0001 balance here but
+     * would be stored as 0.0001, 0.0001 and -0.0001, which does not.
      */
     public static JournalEntry create(String description, List<PostingLine> postings) {
         if (postings == null || postings.size() < 2) {
             throw new InvalidJournalEntryException("a journal entry needs at least two lines");
+        }
+
+        for (PostingLine posting : postings) {
+            requireStorable(posting.money().amount());
         }
 
         String currency = postings.get(0).money().currency();
@@ -86,9 +100,24 @@ public class JournalEntry {
 
         JournalEntry entry = new JournalEntry(description, currency);
         for (PostingLine posting : postings) {
-            entry.lines.add(new JournalLine(entry, posting.account(), posting.money().amount()));
+            BigDecimal stored = posting.money().amount().setScale(AMOUNT_SCALE);
+            entry.lines.add(new JournalLine(entry, posting.account(), stored));
         }
         return entry;
+    }
+
+    private static void requireStorable(BigDecimal amount) {
+        BigDecimal normalized = amount.stripTrailingZeros();
+        if (normalized.scale() > AMOUNT_SCALE) {
+            throw new InvalidAmountException(
+                    "amount " + amount.toPlainString() + " has more than " + AMOUNT_SCALE + " decimal places");
+        }
+        int integerDigits = normalized.precision() - normalized.scale();
+        if (integerDigits > AMOUNT_INTEGER_DIGITS) {
+            throw new InvalidAmountException(
+                    "amount " + amount.toPlainString() + " has more than " + AMOUNT_INTEGER_DIGITS
+                            + " digits before the decimal point");
+        }
     }
 
     public Long getId() {

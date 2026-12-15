@@ -16,7 +16,9 @@ public interface IdempotencyRecordRepository extends JpaRepository<IdempotencyRe
      * the constraint violation surfaces here, not at a later flush.
      */
     @Modifying
-    @Query(value = "insert into idempotency_key (idem_key, journal_entry_id, created_at) "
-            + "values (:key, :entryId, current_timestamp)", nativeQuery = true)
-    void insertRecord(@Param("key") String key, @Param("entryId") Long entryId);
+    @Query(value = "insert into idempotency_key (idem_key, journal_entry_id, created_at, request_hash) "
+            + "values (:key, :entryId, current_timestamp, :requestHash)", nativeQuery = true)
+    void insertRecord(@Param("key") String key,
+                      @Param("entryId") Long entryId,
+                      @Param("requestHash") String requestHash);
 }

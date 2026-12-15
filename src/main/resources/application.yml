@@ -3,8 +3,10 @@ spring:
     name: ledgerline
   datasource:
     url: ${JDBC_URL:jdbc:postgresql://localhost:5432/ledgerline}
-    username: ${DB_USER:ledgerline}
-    password: ${DB_PASSWORD:ledgerline}
+    # No default login: set DB_USER and DB_PASSWORD. Under docker compose the
+    # password falls back to POSTGRES_PASSWORD from .env.
+    username: ${DB_USER:${POSTGRES_USER}}
+    password: ${DB_PASSWORD:${POSTGRES_PASSWORD}}
   jpa:
     open-in-view: false
     hibernate:

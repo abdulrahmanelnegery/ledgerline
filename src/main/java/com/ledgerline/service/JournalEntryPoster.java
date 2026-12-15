@@ -53,7 +53,7 @@ public class JournalEntryPoster {
         JournalEntry saved = entries.saveAndFlush(entry);
 
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
-            idempotencyRecords.insertRecord(idempotencyKey.strip(), saved.getId());
+            idempotencyRecords.insertRecord(idempotencyKey.strip(), saved.getId(), command.fingerprint());
         }
         return saved;
     }

@@ -49,7 +49,8 @@ public class LedgerService {
 
     /**
      * Post a balanced entry. A known idempotency key returns the original entry
-     * and writes nothing. The real guarantee is in the poster: the key row is
+     * and writes nothing, as long as the request is the same one; a key reused
+     * for a different request raises {@link IdempotencyKeyReusedException}. The real guarantee is in the poster: the key row is
      * inserted in the same transaction as the lines, so a key that loses a
      * concurrent race fails that insert, and this method re-reads and returns
      * the winner rather than surfacing the error.
@@ -57,7 +58,7 @@ public class LedgerService {
     public JournalEntry post(PostEntryCommand command, String idempotencyKey) {
         String key = normalize(idempotencyKey);
         if (key != null) {
-            JournalEntry existing = findByIdempotencyKey(key);
+            JournalEntry existing = findByIdempotencyKey(key, command);
             if (existing != null) {
                 return existing;
             }
@@ -67,7 +68,7 @@ public class LedgerService {
             return poster.post(command, key);
         } catch (DataIntegrityViolationException race) {
             if (key != null) {
-                JournalEntry winner = findByIdempotencyKey(key);
+                JournalEntry winner = findByIdempotencyKey(key, command);
                 if (winner != null) {
                     return winner;
                 }
@@ -111,11 +112,15 @@ public class LedgerService {
         return rows;
     }
 
-    private JournalEntry findByIdempotencyKey(String key) {
-        return idempotencyRecords.findById(key)
-                .map(IdempotencyRecord::getJournalEntryId)
-                .flatMap(entries::findWithLinesById)
-                .orElse(null);
+    private JournalEntry findByIdempotencyKey(String key, PostEntryCommand command) {
+        IdempotencyRecord record = idempotencyRecords.findById(key).orElse(null);
+        if (record == null) {
+            return null;
+        }
+        if (!record.matches(command.fingerprint())) {
+            throw new IdempotencyKeyReusedException(key);
+        }
+        return entries.findWithLinesById(record.getJournalEntryId()).orElse(null);
     }
 
     private void requireAccount(Long accountId) {
