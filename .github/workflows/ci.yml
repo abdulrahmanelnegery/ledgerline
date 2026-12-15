@@ -18,5 +18,25 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Build and verify
+      # validate runs Checkstyle (config/checkstyle), then unit tests, then the
+      # Testcontainers integration test against Postgres 16.
+      - name: Lint, build and verify
         run: ./mvnw -B clean verify
+
+  docs:
+    name: Diagrams render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Render every Mermaid block with mermaid-cli (fails on a broken diagram)
+        run: |
+          npm install -g @mermaid-js/mermaid-cli@11
+          echo '{"args":["--no-sandbox"]}' > /tmp/puppeteer.json
+          for f in README.md docs/*.md; do
+            grep -q '```mermaid' "$f" || { echo "skip $f (no diagrams)"; continue; }
+            mmdc -p /tmp/puppeteer.json -i "$f" -o "/tmp/out-$(basename "$f")" -q
+            echo "ok $f"
+          done

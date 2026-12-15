@@ -1,0 +1,53 @@
+name: e2e
+
+# Starts the app and Postgres with docker compose (the same file a developer
+# uses), drives every endpoint, posts concurrently, checks each outcome and
+# draws docs/screenshots/*.png from the run.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write .env with a password generated for this run only
+        run: |
+          cp .env.example .env
+          sed -i "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(openssl rand -hex 16)/" .env
+          awk -F= '$1 == "POSTGRES_PASSWORD" { n = length($2) } END { print "generated value length:", n; exit (n == 32 ? 0 : 1) }' .env
+      - name: Start Postgres and the app
+        run: |
+          docker compose up -d --build --wait
+          for i in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/accounts/1/balance || true)
+            [ "$code" = "404" ] && break
+            sleep 2
+          done
+          echo "API answered $code"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Playwright
+        run: |
+          (cd tools/screenshots && npm install --no-save --no-package-lock playwright@1.49)
+          (cd tools/screenshots && npx playwright install --with-deps chromium)
+      - run: node tools/screenshots/run.mjs
+      - name: App log
+        if: always()
+        run: docker compose logs app | tail -200
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: docs/screenshots/*.png
+      - name: Print the images (base64) so they can be checked from the log
+        run: |
+          for f in docs/screenshots/*.png; do
+            echo "=====BEGIN $f $(sha256sum "$f" | cut -c1-64)"
+            base64 -w 76 "$f"
+            echo "=====END $f"
+          done

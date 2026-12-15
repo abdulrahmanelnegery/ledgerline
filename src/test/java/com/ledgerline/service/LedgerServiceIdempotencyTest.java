@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -53,7 +54,7 @@ class LedgerServiceIdempotencyTest {
     @Test
     void aKnownKeyReturnsTheStoredEntryAndNeverReachesThePoster() {
         when(idempotencyRecords.findById("seen"))
-                .thenReturn(Optional.of(new IdempotencyRecord("seen", 7L, Instant.now())));
+                .thenReturn(Optional.of(new IdempotencyRecord("seen", 7L, Instant.now(), command().fingerprint())));
         when(entries.findWithLinesById(7L)).thenReturn(Optional.of(postedEntry));
 
         JournalEntry result = service().post(command(), "seen");
@@ -79,7 +80,7 @@ class LedgerServiceIdempotencyTest {
         PostEntryCommand command = command();
         when(idempotencyRecords.findById("racy"))
                 .thenReturn(Optional.empty())
-                .thenReturn(Optional.of(new IdempotencyRecord("racy", 9L, Instant.now())));
+                .thenReturn(Optional.of(new IdempotencyRecord("racy", 9L, Instant.now(), command.fingerprint())));
         when(poster.post(command, "racy"))
                 .thenThrow(new DataIntegrityViolationException("duplicate key value violates unique constraint"));
         when(entries.findWithLinesById(9L)).thenReturn(Optional.of(postedEntry));
@@ -99,5 +100,28 @@ class LedgerServiceIdempotencyTest {
         assertThat(result).isSameAs(postedEntry);
         verify(poster).post(command, null);
         verify(idempotencyRecords, never()).findById(any());
+    }
+
+    @Test
+    void aKnownKeySentWithADifferentRequestIsRefused() {
+        PostEntryCommand other = new PostEntryCommand("sale", List.of(
+                new PostEntryCommand.Line(1L, new java.math.BigDecimal("900.00"), "USD"),
+                new PostEntryCommand.Line(2L, new java.math.BigDecimal("-900.00"), "USD")));
+        when(idempotencyRecords.findById("seen"))
+                .thenReturn(Optional.of(new IdempotencyRecord("seen", 7L, Instant.now(), command().fingerprint())));
+
+        assertThatThrownBy(() -> service().post(other, "seen"))
+                .isInstanceOf(IdempotencyKeyReusedException.class)
+                .hasMessageContaining("seen");
+        verify(poster, never()).post(any(), any());
+    }
+
+    @Test
+    void aKeyStoredBeforeFingerprintsExistedStillReplays() {
+        when(idempotencyRecords.findById("old"))
+                .thenReturn(Optional.of(new IdempotencyRecord("old", 7L, Instant.now(), null)));
+        when(entries.findWithLinesById(7L)).thenReturn(Optional.of(postedEntry));
+
+        assertThat(service().post(command(), "old")).isSameAs(postedEntry);
     }
 }

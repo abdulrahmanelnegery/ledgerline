@@ -16,3 +16,6 @@ bin/
 
 # Logs
 *.log
+
+# Local secrets (see .env.example)
+.env

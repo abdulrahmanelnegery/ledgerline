@@ -111,6 +111,42 @@ class LedgerApiTest {
         assertThat(balance.getBody().get("balance").decimalValue()).isEqualByComparingTo("100.00");
     }
 
+    @Test
+    void reusingAnIdempotencyKeyForADifferentEntryIsRefusedWith409() {
+        long cash = createAccount("Cash", "ASSET");
+        long sales = createAccount("Sales", "REVENUE");
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Idempotency-Key", "reused-key");
+
+        ResponseEntity<JsonNode> first = rest.exchange("/journal-entries", HttpMethod.POST,
+                new HttpEntity<>(entryBody(cash, "100.00", sales, "-100.00"), headers), JsonNode.class);
+        ResponseEntity<JsonNode> second = rest.exchange("/journal-entries", HttpMethod.POST,
+                new HttpEntity<>(entryBody(cash, "900.00", sales, "-900.00"), headers), JsonNode.class);
+
+        assertThat(first.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(second.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(second.getBody().get("error").get("code").asText()).isEqualTo("idempotency_key_reused");
+
+        ResponseEntity<JsonNode> balance = rest.getForEntity("/accounts/" + cash + "/balance", JsonNode.class);
+        assertThat(balance.getBody().get("balance").decimalValue()).isEqualByComparingTo("100.00");
+    }
+
+    @Test
+    void rejectsAnAmountWithMoreThanFourDecimalPlacesWith422() {
+        long cash = createAccount("Cash", "ASSET");
+        long sales = createAccount("Sales", "REVENUE");
+
+        ResponseEntity<JsonNode> response = rest.postForEntity(
+                "/journal-entries",
+                json(entryBody(cash, "0.00005", sales, "-0.00005")),
+                JsonNode.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+        assertThat(response.getBody().get("error").get("code").asText()).isEqualTo("invalid_amount");
+    }
+
     private static String entryBody(long debitAccount, String debitAmount, long creditAccount, String creditAmount) {
         return "{\"description\":\"sale\",\"lines\":["
                 + "{\"accountId\":" + debitAccount + ",\"amount\":\"" + debitAmount + "\",\"currency\":\"USD\"},"

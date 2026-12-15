@@ -1,6 +1,8 @@
 package com.ledgerline.web;
 
+import com.ledgerline.domain.InvalidAmountException;
 import com.ledgerline.domain.InvalidJournalEntryException;
+import com.ledgerline.service.IdempotencyKeyReusedException;
 import com.ledgerline.service.NotFoundException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +31,16 @@ class ApiExceptionHandler {
     @ExceptionHandler(InvalidJournalEntryException.class)
     ResponseEntity<ApiError> onUnbalanced(InvalidJournalEntryException ex) {
         return ApiError.of(HttpStatus.UNPROCESSABLE_ENTITY, "entry_not_balanced", ex.getMessage(), List.of());
+    }
+
+    @ExceptionHandler(InvalidAmountException.class)
+    ResponseEntity<ApiError> onInvalidAmount(InvalidAmountException ex) {
+        return ApiError.of(HttpStatus.UNPROCESSABLE_ENTITY, "invalid_amount", ex.getMessage(), List.of());
+    }
+
+    @ExceptionHandler(IdempotencyKeyReusedException.class)
+    ResponseEntity<ApiError> onKeyReused(IdempotencyKeyReusedException ex) {
+        return ApiError.of(HttpStatus.CONFLICT, "idempotency_key_reused", ex.getMessage(), List.of());
     }
 
     @ExceptionHandler(NotFoundException.class)
